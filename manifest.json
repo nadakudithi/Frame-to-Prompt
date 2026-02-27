@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Frame to Prompt",
+  "description": "Click any element and generate a replication prompt for vibe-coding tools.",
+  "version": "0.1.0",
+  "permissions": ["activeTab", "scripting", "clipboardWrite"],
+  "host_permissions": ["<all_urls>"],
+  "action": {
+    "default_title": "Frame to Prompt",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
