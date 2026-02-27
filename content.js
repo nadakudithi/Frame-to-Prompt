@@ -101,6 +101,74 @@
       .join('\n');
   }
 
+  function parsePx(value) {
+    const match = /(-?\d+(?:\.\d+)?)px/.exec(value || '');
+    return match ? Number(match[1]) : null;
+  }
+
+  function parseColor(value) {
+    const rgb = (value || '').match(/rgba?\(([^)]+)\)/);
+    if (!rgb) return value || 'default color';
+    const parts = rgb[1].split(',').map((p) => p.trim());
+    if (parts.length < 3) return value;
+
+    const [r, g, b, a] = parts;
+    const alpha = a ? ` with ${Math.round(Number(a) * 100)}% opacity` : '';
+    return `rgb(${r}, ${g}, ${b})${alpha}`;
+  }
+
+  function describeElement(el) {
+    const computed = getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    const tag = el.tagName.toLowerCase();
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    const radius = parsePx(computed.borderRadius);
+    const paddingTop = parsePx(computed.paddingTop);
+    const paddingRight = parsePx(computed.paddingRight);
+    const paddingBottom = parsePx(computed.paddingBottom);
+    const paddingLeft = parsePx(computed.paddingLeft);
+    const marginTop = parsePx(computed.marginTop);
+    const marginBottom = parsePx(computed.marginBottom);
+
+    const notes = [];
+    notes.push(`This looks like a ${tag} element sized roughly ${width}px wide and ${height}px tall.`);
+
+    if (text) {
+      notes.push(`It shows the text "${text}".`);
+    } else {
+      notes.push('It does not appear to contain visible text.');
+    }
+
+    notes.push(`The text color appears to be ${parseColor(computed.color)}, with a font size around ${computed.fontSize} and weight ${computed.fontWeight}.`);
+    notes.push(`The background appears as ${parseColor(computed.backgroundColor)}.`);
+
+    if (radius && radius > 0) {
+      notes.push(`Corners are rounded (about ${radius}px radius).`);
+    } else {
+      notes.push('Corners appear mostly square.');
+    }
+
+    if ([paddingTop, paddingRight, paddingBottom, paddingLeft].every((value) => value !== null)) {
+      notes.push(`Internal spacing feels like ${paddingTop}px top, ${paddingRight}px right, ${paddingBottom}px bottom, and ${paddingLeft}px left.`);
+    }
+
+    if (marginTop !== null || marginBottom !== null) {
+      notes.push(`Vertical spacing around it is about ${marginTop ?? 0}px above and ${marginBottom ?? 0}px below.`);
+    }
+
+    if (computed.display.includes('flex')) {
+      notes.push(`Layout uses flex (${computed.flexDirection} direction, justify ${computed.justifyContent}, align ${computed.alignItems}).`);
+    }
+
+    if (computed.boxShadow && computed.boxShadow !== 'none') {
+      notes.push(`There is a visible shadow: ${computed.boxShadow}.`);
+    }
+
+    return notes.join(' ');
+  }
+
   function collectStructure(el) {
     const lines = [];
 
@@ -119,26 +187,29 @@
   function buildPrompt(el) {
     const rect = el.getBoundingClientRect();
     const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
+    const siblingContext = el.parentElement?.children?.length || 0;
 
     return [
-      'Recreate the following UI element as accurately as possible.',
+      'I clicked an element on a webpage. Please recreate it as a clean UI component.',
       '',
-      'Element snapshot:',
-      `- Tag: <${el.tagName.toLowerCase()}>`,
-      `- CSS selector: ${cssPath(el)}`,
-      `- Bounding box: ${Math.round(rect.width)}x${Math.round(rect.height)} px at (${Math.round(rect.left)}, ${Math.round(rect.top)})`,
-      `- Text content: ${text || '(none)'}`,
+      'Natural description:',
+      describeElement(el),
       '',
-      'Computed style excerpt:',
-      collectStyles(el),
+      'Context around the element:',
+      `It sits at about (${Math.round(rect.left)}, ${Math.round(rect.top)}) on screen and has ${siblingContext} sibling element(s) in its parent container.`,
+      `Likely selector reference: ${cssPath(el)}.`,
+      `Text content found: ${text || 'none'}.`,
       '',
-      'Child structure (depth <= 2):',
+      'Short structure snapshot:',
       collectStructure(el),
       '',
-      'Output requirements:',
-      '- Return HTML + CSS (or React + CSS) for this component only.',
-      '- Preserve spacing, typography, color, and hierarchy.',
-      '- Use semantic HTML and avoid external dependencies unless needed.'
+      'Optional technical reference (if needed):',
+      collectStyles(el),
+      '',
+      'What I want from you:',
+      '- Return the component in HTML + CSS (or React + CSS) with similar visual appearance.',
+      '- Keep spacing, typography, colors, and hierarchy close to the original look.',
+      '- Use semantic markup and keep the code clean and easy to edit.'
     ].join('\n');
   }
 
