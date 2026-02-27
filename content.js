@@ -2,7 +2,6 @@
   const HIGHLIGHT_ID = '__frame_to_prompt_highlight';
   const MODAL_ID = '__frame_to_prompt_modal';
   let captureMode = false;
-  let hoveredElement = null;
 
   function ensureHighlight() {
     let highlight = document.getElementById(HIGHLIGHT_ID);
@@ -42,174 +41,74 @@
     });
   }
 
-  function cssPath(el) {
-    const path = [];
-    let node = el;
-
-    while (node && node.nodeType === Node.ELEMENT_NODE && path.length < 5) {
-      let selector = node.tagName.toLowerCase();
-      if (node.id) {
-        selector += `#${node.id}`;
-        path.unshift(selector);
-        break;
-      }
-
-      const classes = [...node.classList].slice(0, 2).join('.');
-      if (classes) selector += `.${classes}`;
-
-      const parent = node.parentElement;
-      if (parent) {
-        const index = [...parent.children].indexOf(node) + 1;
-        selector += `:nth-child(${index})`;
-      }
-
-      path.unshift(selector);
-      node = node.parentElement;
-    }
-
-    return path.join(' > ');
-  }
-
-  function collectStyles(el) {
-    const computed = getComputedStyle(el);
-    const picked = [
-      'display',
-      'position',
-      'width',
-      'height',
-      'margin',
-      'padding',
-      'border',
-      'border-radius',
-      'background',
-      'color',
-      'font-size',
-      'font-weight',
-      'font-family',
-      'line-height',
-      'text-align',
-      'box-shadow',
-      'opacity',
-      'gap',
-      'flex-direction',
-      'justify-content',
-      'align-items'
-    ];
-
-    return picked
-      .map((prop) => `${prop}: ${computed.getPropertyValue(prop)};`)
-      .join('\n');
-  }
-
-  function parsePx(value) {
-    const match = /(-?\d+(?:\.\d+)?)px/.exec(value || '');
-    return match ? Number(match[1]) : null;
-  }
-
   function parseColor(value) {
     const rgb = (value || '').match(/rgba?\(([^)]+)\)/);
-    if (!rgb) return value || 'default color';
-    const parts = rgb[1].split(',').map((p) => p.trim());
-    if (parts.length < 3) return value;
-
-    const [r, g, b, a] = parts;
-    const alpha = a ? ` with ${Math.round(Number(a) * 100)}% opacity` : '';
-    return `rgb(${r}, ${g}, ${b})${alpha}`;
+    if (!rgb) return value || 'neutral';
+    const [r, g, b] = rgb[1].split(',').map((part) => part.trim());
+    return `rgb(${r}, ${g}, ${b})`;
   }
 
-  function describeElement(el) {
+  function firstWords(value, maxWords = 5) {
+    const clean = (value || '').trim().replace(/\s+/g, ' ');
+    if (!clean) return '';
+    return clean.split(' ').slice(0, maxWords).join(' ');
+  }
+
+  function inferBusinessIdea(el) {
+    const text = firstWords(el.innerText || el.textContent || '', 6);
+    if (text) return text;
+
+    const attrs = [
+      el.getAttribute('aria-label'),
+      el.getAttribute('title'),
+      el.getAttribute('alt'),
+      el.id,
+      [...el.classList].slice(0, 2).join(' ')
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    const attrText = firstWords(attrs, 6);
+    return attrText || 'this brand idea';
+  }
+
+  function styleSignals(el) {
     const computed = getComputedStyle(el);
     const rect = el.getBoundingClientRect();
-    const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
-    const tag = el.tagName.toLowerCase();
-    const width = Math.round(rect.width);
-    const height = Math.round(rect.height);
-    const radius = parsePx(computed.borderRadius);
-    const paddingTop = parsePx(computed.paddingTop);
-    const paddingRight = parsePx(computed.paddingRight);
-    const paddingBottom = parsePx(computed.paddingBottom);
-    const paddingLeft = parsePx(computed.paddingLeft);
-    const marginTop = parsePx(computed.marginTop);
-    const marginBottom = parsePx(computed.marginBottom);
 
-    const notes = [];
-    notes.push(`This looks like a ${tag} element sized roughly ${width}px wide and ${height}px tall.`);
-
-    if (text) {
-      notes.push(`It shows the text "${text}".`);
-    } else {
-      notes.push('It does not appear to contain visible text.');
-    }
-
-    notes.push(`The text color appears to be ${parseColor(computed.color)}, with a font size around ${computed.fontSize} and weight ${computed.fontWeight}.`);
-    notes.push(`The background appears as ${parseColor(computed.backgroundColor)}.`);
-
-    if (radius && radius > 0) {
-      notes.push(`Corners are rounded (about ${radius}px radius).`);
-    } else {
-      notes.push('Corners appear mostly square.');
-    }
-
-    if ([paddingTop, paddingRight, paddingBottom, paddingLeft].every((value) => value !== null)) {
-      notes.push(`Internal spacing feels like ${paddingTop}px top, ${paddingRight}px right, ${paddingBottom}px bottom, and ${paddingLeft}px left.`);
-    }
-
-    if (marginTop !== null || marginBottom !== null) {
-      notes.push(`Vertical spacing around it is about ${marginTop ?? 0}px above and ${marginBottom ?? 0}px below.`);
-    }
-
-    if (computed.display.includes('flex')) {
-      notes.push(`Layout uses flex (${computed.flexDirection} direction, justify ${computed.justifyContent}, align ${computed.alignItems}).`);
-    }
-
-    if (computed.boxShadow && computed.boxShadow !== 'none') {
-      notes.push(`There is a visible shadow: ${computed.boxShadow}.`);
-    }
-
-    return notes.join(' ');
+    return {
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+      color: parseColor(computed.color),
+      background: parseColor(computed.backgroundColor),
+      radius: computed.borderRadius,
+      mood: computed.fontWeight >= 600 ? 'bold and confident' : 'clean and friendly'
+    };
   }
 
-  function collectStructure(el) {
-    const lines = [];
-
-    function walk(node, depth = 0) {
-      if (!(node instanceof Element) || depth > 2) return;
-      const text = node.textContent?.trim().replace(/\s+/g, ' ') || '';
-      const trimmed = text.length > 70 ? `${text.slice(0, 67)}...` : text;
-      lines.push(`${'  '.repeat(depth)}- <${node.tagName.toLowerCase()}> ${trimmed}`.trimEnd());
-      [...node.children].slice(0, 5).forEach((child) => walk(child, depth + 1));
-    }
-
-    walk(el, 0);
-    return lines.join('\n');
-  }
-
-  function buildPrompt(el) {
-    const rect = el.getBoundingClientRect();
-    const text = (el.textContent || '').trim().replace(/\s+/g, ' ');
-    const siblingContext = el.parentElement?.children?.length || 0;
+  function buildLogoPrompts(el) {
+    const businessIdea = inferBusinessIdea(el);
+    const signal = styleSignals(el);
 
     return [
-      'I clicked an element on a webpage. Please recreate it as a clean UI component.',
+      'Act as a brand designer. Write 3 Nano Banana prompts to create logos for [business/idea]. Each should vary in style (minimal, modern, vintage).',
       '',
-      'Natural description:',
-      describeElement(el),
+      `Business/idea: ${businessIdea}`,
+      `Visual cues from selected element: ${signal.width}x${signal.height}, primary text tone ${signal.color}, base tone ${signal.background}, corner style ${signal.radius}, overall mood ${signal.mood}.`,
       '',
-      'Context around the element:',
-      `It sits at about (${Math.round(rect.left)}, ${Math.round(rect.top)}) on screen and has ${siblingContext} sibling element(s) in its parent container.`,
-      `Likely selector reference: ${cssPath(el)}.`,
-      `Text content found: ${text || 'none'}.`,
+      '1) Minimal style:',
+      `"Minimal logo for ${businessIdea}; use a simple geometric icon with lots of negative space, 2-color palette inspired by ${signal.background} and ${signal.color}, flat vector style, clean sans-serif wordmark, balanced spacing, no gradients, white background."`,
       '',
-      'Short structure snapshot:',
-      collectStructure(el),
+      '2) Modern style:',
+      `"Modern logo for ${businessIdea}; abstract symbol + lowercase wordmark, smooth curves with subtle depth, brand colors influenced by ${signal.background} and ${signal.color}, contemporary tech-forward look, polished composition, scalable for app icon and website header."`,
       '',
-      'Optional technical reference (if needed):',
-      collectStyles(el),
+      '3) Vintage style:',
+      `"Vintage logo for ${businessIdea}; retro badge/emblem composition, classic serif or script accents, slightly muted version of ${signal.background} and ${signal.color}, handcrafted feel, timeless brand mark suitable for packaging, signage, and social profile."`,
       '',
-      'What I want from you:',
-      '- Return the component in HTML + CSS (or React + CSS) with similar visual appearance.',
-      '- Keep spacing, typography, colors, and hierarchy close to the original look.',
-      '- Use semantic markup and keep the code clean and easy to edit.'
+      'Output format:',
+      '- Keep each prompt on its own line for easy copy-paste.',
+      '- Make each style visually distinct while staying on-brand.',
+      '- Do not include code; provide pure image-generation prompts only.'
     ].join('\n');
   }
 
@@ -237,7 +136,7 @@
       zIndex: '2147483647',
       top: '16px',
       right: '16px',
-      width: '420px',
+      width: '460px',
       maxWidth: 'calc(100vw - 32px)',
       maxHeight: '70vh',
       overflow: 'auto',
@@ -254,7 +153,7 @@
         <strong style="font-family:system-ui,sans-serif;">Frame to Prompt</strong>
         <button id="__ftp_close" style="border:0;background:#374151;color:#fff;border-radius:6px;padding:4px 8px;cursor:pointer;">Close</button>
       </div>
-      <div style="font:12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;">${promptText
+      <div style="font:12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap;">${promptText
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')}</div>
@@ -267,14 +166,12 @@
 
   function disableCapture() {
     captureMode = false;
-    hoveredElement = null;
     updateHighlight(null);
   }
 
   function onMouseMove(event) {
     if (!captureMode) return;
-    hoveredElement = event.target;
-    updateHighlight(hoveredElement instanceof Element ? hoveredElement : null);
+    updateHighlight(event.target instanceof Element ? event.target : null);
   }
 
   function onClick(event) {
@@ -287,7 +184,7 @@
       return;
     }
 
-    const promptText = buildPrompt(target);
+    const promptText = buildLogoPrompts(target);
     disableCapture();
     showPrompt(promptText);
   }
